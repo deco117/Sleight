@@ -61,7 +61,9 @@ def list_ports():
     print("MIDI OUTPUT ports (your DAW listens on one of these):")
     for i, n in enumerate(outs):
         print(f"  [{i}] {n}")
-    if not any("sleight" in n.lower() or "loopmidi" in n.lower() for n in outs):
+    if sys.platform != "win32":
+        pass  # Sleight creates its own virtual MIDI port here - nothing to install.
+    elif not any("sleight" in n.lower() or "loopmidi" in n.lower() for n in outs):
         print("  -> no loopMIDI/Sleight port yet. Install loopMIDI, add one named 'Sleight'.")
 
 
@@ -152,19 +154,23 @@ def pick_camera(cfg: Config, max_index: int = 5):
     win = "Sleight - pick your camera  (ENTER = use this one, any key = next, Esc = cancel)"
     cv2.namedWindow(win, cv2.WINDOW_NORMAL)
     cv2.moveWindow(win, 40, 40)
+    # DirectShow/Media Foundation only exist on Windows; elsewhere use OpenCV's default (V4L2 on Linux).
+    if sys.platform == "win32":
+        backends = ((cv2.CAP_DSHOW, "DirectShow"), (cv2.CAP_MSMF, "Media Foundation"))
+    else:
+        backends = ((0, "default"),)
     chosen = None
     try:
         for idx in range(max_index):
             cam = None
-            for backend, name in ((cv2.CAP_DSHOW, "DirectShow"), (cv2.CAP_MSMF, "Media Foundation")):
+            for backend, name in backends:
                 try:
                     cam = Camera(idx, 640, 480, backend=backend)
                     break
                 except Exception:
                     continue
             if cam is None:
-                print(f"  camera {idx}: nothing here (tried DirectShow and Media "
-                      f"Foundation) - trying the next index.")
+                print(f"  camera {idx}: nothing here (tried {', '.join(n for _, n in backends)}) - trying the next index.")
                 continue
             print(f"  camera {idx} ({name}): showing preview - ENTER to pick it, "
                   f"any other key for the next one, Esc to cancel.")
