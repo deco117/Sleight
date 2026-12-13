@@ -10,7 +10,7 @@ The normal Windows release is unchanged. Use that unless you want to test.
 
 | Download | For |
 |---|---|
-| `Sleight-beta-macos-apple-silicon.tar.gz` | Macs with an M1 or newer chip, macOS 13 or later |
+| `Sleight-beta-macos-apple-silicon.tar.gz` | Macs with an M1 or newer chip, macOS 14 or later |
 | `Sleight-beta-linux-x86_64.tar.gz` | 64-bit PCs, Ubuntu 22.04 or anything newer |
 | `Sleight-beta-windows-x64.zip` | Windows 10/11, testing the fix below |
 

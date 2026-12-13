@@ -15,7 +15,7 @@ jobs:
       matrix:
         include:
           - {os: ubuntu-22.04, name: linux-x86_64, constraints: "-c constraints-unix.txt"}
-          - {os: macos-14, name: macos-apple-silicon, constraints: "-c constraints-unix.txt"}
+          - {os: macos-15, name: macos-apple-silicon, constraints: "-c constraints-unix.txt"}
           - {os: windows-latest, name: windows-x64, constraints: ""}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
