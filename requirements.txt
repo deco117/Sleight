@@ -2,7 +2,9 @@
 #
 # mediapipe is pinned hard: 1.x is the Tasks API only (no mp.solutions), which
 # is what handtracking.py is written against. A 0.10.x would not import.
-mediapipe==1.0.1
+# macOS: 1.0.1 aborts inside Metal on Apple Silicon (google-ai-edge/mediapipe#6356)
+mediapipe==1.0.1; sys_platform != "darwin"
+mediapipe==1.2.0; sys_platform == "darwin"
 
 opencv-python>=4.9
 numpy>=1.26
