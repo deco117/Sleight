@@ -63,6 +63,7 @@ def run_calibration(cap, out_path: str | pathlib.Path, flip: bool = True) -> Cal
     cv2.namedWindow(win, cv2.WINDOW_NORMAL)
     cv2.moveWindow(win, 40, 40)          # OpenCV can restore an off-screen position
     cv2.setMouseCallback(win, on_mouse)
+    seen = False        # some platforms report "not visible" until the first paint
 
     while True:
         ok, frame = cap.read()
@@ -80,7 +81,9 @@ def run_calibration(cap, out_path: str | pathlib.Path, flip: bool = True) -> Cal
         msg = "done - press ENTER" if len(pts) == 4 else f"click: {CLICK_LABELS[len(pts)]}"
         cv2.putText(disp, msg, (12, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2)
         cv2.imshow(win, disp)
-        if cv2.getWindowProperty(win, cv2.WND_PROP_VISIBLE) < 1:
+        if cv2.getWindowProperty(win, cv2.WND_PROP_VISIBLE) >= 1:
+            seen = True
+        elif seen:
             return None    # closed via the window's X - cancel, don't just reopen it
         k = cv2.waitKey(1) & 0xFF
         if k in (ord('u'), 8) and pts:

@@ -56,14 +56,16 @@ class MpeOutput:
         self._busy = {c: False for c in self.members}
         self._rr = 0                              # round-robin cursor for _alloc
 
-        self.midi = rtmidi.MidiOut()
-        idx, names = _find_port(self.midi, port_match)
-        self.port_names = names
+        self.midi = None
+        self.port_names = []
         self.opened = False
         self.open_name = None
 
         if dry_run:
             return
+        self.midi = rtmidi.MidiOut()
+        idx, names = _find_port(self.midi, port_match)
+        self.port_names = names
         if idx is not None:
             self.midi.open_port(idx)
             self.opened = True
@@ -187,4 +189,5 @@ class MpeOutput:
         try:
             self.all_notes_off()
         finally:
-            self.midi.close_port()
+            if self.midi is not None:
+                self.midi.close_port()

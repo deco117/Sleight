@@ -1,5 +1,5 @@
 """
-Build the standalone Windows folder.
+Build the standalone folder for the operating system you run it on.
 
     python build.py
 
@@ -18,7 +18,8 @@ DIST = HERE / "dist" / "Sleight"
 
 # copied next to the .exe. config.py finds them via sys.executable when frozen.
 ASSETS = ["hand_landmarker.task", "icon.ico", "icon.png",
-          "QUICKSTART.md", "MANUAL.md", "README.md", "LICENSE", "THIRD_PARTY.md"]
+          "QUICKSTART.md", "MANUAL.md", "README.md", "LICENSE", "THIRD_PARTY.md",
+          "BETA.md"]
 
 
 def run(cmd):
@@ -51,8 +52,14 @@ def main():
     # this build genuinely doesn't contain it. (vst_host mode still works
     # fine running from source with `pip install pedalboard sounddevice`;
     # it just fails cleanly with a clear message in a build like this one.)
+    extra = []
+    if sys.platform == "win32":
+        extra += ["--icon", str(HERE / "icon.ico")]
+    elif sys.platform == "darwin":
+        extra += ["--hidden-import", "Foundation"]     # App Nap opt-out
+
     run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--name", "Sleight",
-         "--console", "--icon", str(HERE / "icon.ico"),
+         "--console", *extra,
          "--collect-all", "mediapipe",
          "--exclude-module", "scipy",
          "--exclude-module", "pedalboard",
@@ -89,6 +96,10 @@ def main():
     # publish` from inside midi2_bridge/) - not the source or bin/obj -
     # and midi2_output.py._default_bridge_exe() expects it at exactly
     # midi2_bridge/publish/ next to the frozen exe, matching this layout.
+    if sys.platform != "win32":
+        finish()      # MIDI 2.0 output (the two bridges below) is Windows-only
+        return
+
     bridge_publish = HERE / "midi2_bridge" / "publish"
     if bridge_publish.exists():
         shutil.copytree(bridge_publish, DIST / "midi2_bridge" / "publish",
@@ -113,12 +124,19 @@ def main():
         print(f"  ! {inbox_publish} not found - MIDI 2.0 mode won't work on machines with "
               f"only the in-box preview. Build it first (see comment above), then rebuild.")
 
+    finish()
+
+
+def finish():
     # ship a clean config, not whatever's on this machine
     shutil.copy2(HERE / "config.example.json", DIST / "config.json")
 
     print("\nBuilt:", DIST)
-    print("Zip it and send. First run: unzip, run Sleight.exe, then make a")
-    print("loopMIDI port named 'Sleight' (QUICKSTART.md has the steps).")
+    if sys.platform == "win32":
+        print("Zip it and send. First run: unzip, run Sleight.exe, then make a")
+        print("loopMIDI port named 'Sleight' (QUICKSTART.md has the steps).")
+    else:
+        print("Pack it with tar (keeps the run permission). See BETA.md.")
 
 
 if __name__ == "__main__":

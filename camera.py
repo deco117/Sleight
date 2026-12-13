@@ -37,6 +37,7 @@ class Camera:
             # ordinary exception is catchable everywhere that matters.
             raise RuntimeError(f"Cannot open camera index {index}")
         self._frame = None
+        self.frames = 0            # new frames delivered, for the perf line
         self._lock = threading.Lock()
         self._run = True
         self._t = threading.Thread(target=self._loop, daemon=True)
@@ -53,6 +54,7 @@ class Camera:
             if ok:
                 with self._lock:
                     self._frame = f
+                    self.frames += 1
             else:
                 time.sleep(0.005)
 

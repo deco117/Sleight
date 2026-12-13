@@ -33,7 +33,8 @@ import numpy as np
 from calibration import Calibration, run_calibration
 from config import CALIBRATION_PATH, CONFIG_PATH, Config
 from camera import Camera
-from engine import Engine
+from engine import Engine, find_input_port, is_own_or_dummy_port
+import platform_tweaks
 from hud import draw_hud
 from visualizer import Visualizer
 import ump
@@ -74,9 +75,7 @@ def _detect_key_range(cfg: Config, seconds: float = 15.0):
     import rtmidi
     mi = rtmidi.MidiIn()
     ports = mi.get_ports()
-    want = cfg.midi_in_match.lower()
-    idx = next((i for i, n in enumerate(ports) if want and want in n.lower()),
-               0 if ports else None)
+    idx = find_input_port(ports, cfg.midi_in_match)
     if idx is None:
         print("  no MIDI input port found - skipping key-range detection.")
         return None
@@ -175,6 +174,7 @@ def pick_camera(cfg: Config, max_index: int = 5):
             print(f"  camera {idx} ({name}): showing preview - ENTER to pick it, "
                   f"any other key for the next one, Esc to cancel.")
             try:
+                seen = False
                 while True:
                     ok, frame = cam.read()
                     if ok:
@@ -183,7 +183,9 @@ def pick_camera(cfg: Config, max_index: int = 5):
                         cv2.putText(frame, f"camera index {idx}", (16, 30),
                                     cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 120), 2)
                         cv2.imshow(win, frame)
-                    if cv2.getWindowProperty(win, cv2.WND_PROP_VISIBLE) < 1:
+                    if cv2.getWindowProperty(win, cv2.WND_PROP_VISIBLE) >= 1:
+                        seen = True
+                    elif seen:
                         print("  window closed - cancelled, camera_index unchanged.")
                         return
                     k = cv2.waitKey(30) & 0xFF
@@ -235,7 +237,7 @@ def pick_midi_input(cfg: Config, listen_seconds: float = 15.0):
     window and that port wins; nothing played falls back to a typed choice
     from a numbered list, same spirit as pick_camera's Esc-to-skip."""
     import rtmidi
-    ports = rtmidi.MidiIn().get_ports()
+    ports = [p for p in rtmidi.MidiIn().get_ports() if not is_own_or_dummy_port(p)]
     if not ports:
         print("  no MIDI input ports seen - plug in your keyboard, then "
               "--pick-midi-input (or Settings) once it's connected.")
@@ -251,12 +253,13 @@ def pick_midi_input(cfg: Config, listen_seconds: float = 15.0):
     for i, n in enumerate(ports):
         print(f"    [{i}] {n}")
 
+    every = rtmidi.MidiIn().get_ports()
     listeners = []
     try:
         for i, name in enumerate(ports):
             mi = rtmidi.MidiIn()
             try:
-                mi.open_port(i)
+                mi.open_port(every.index(name))
                 mi.ignore_types(sysex=True, timing=True, active_sense=True)
                 listeners.append((i, name, mi))
             except Exception:
@@ -311,7 +314,7 @@ def run(cfg: Config, dry_run: bool = False, view: str | None = None):
     change anything - including things like camera index or hand count that
     need their subsystem rebuilt, not hot-swapped - and have it take effect
     immediately, still with zero command line involved."""
-    tk_state = {"root": None, "panel": None, "ump_viewer": None}
+    tk_state = {"root": platform_tweaks.mac_root(), "panel": None, "ump_viewer": None}
     try:
         while True:
             try:
@@ -395,6 +398,8 @@ def _run_session(cfg: Config, dry_run: bool, view: str, tk_state: dict):
     last = time.monotonic()
     last_perf_print = last
     icon_done = False
+    was_visible = False  # some platforms report "not visible" until the first paint
+    last_cam_frames = getattr(cap, "frames", 0)
     popup_was_open = False   # tracks the UMP viewer specifically - see below
     from settings_gui import pump
 
@@ -439,8 +444,11 @@ def _run_session(cfg: Config, dry_run: bool, view: str, tk_state: dict):
             # frame, not after. Checking after (as it was) meant imshow had
             # already resurrected the window by the time the check ran, so
             # a closed window was never actually seen as closed.
-            if icon_done and cv2.getWindowProperty(win, cv2.WND_PROP_VISIBLE) < 1:
-                break
+            if icon_done:
+                if cv2.getWindowProperty(win, cv2.WND_PROP_VISIBLE) >= 1:
+                    was_visible = True
+                elif was_visible:
+                    break
 
             cv2.imshow(win, out_img)
             t2 = time.monotonic()
@@ -455,8 +463,12 @@ def _run_session(cfg: Config, dry_run: bool, view: str, tk_state: dict):
             perf.append((t1 - t0, t2 - t1, t2 - now))
             if now - last_perf_print > 2.0 and perf:
                 track, draw, loop = (1000 * statistics.mean(x) for x in zip(*perf))
+                cam_frames = getattr(cap, "frames", 0)
+                cam_fps = (cam_frames - last_cam_frames) / (now - last_perf_print)
+                last_cam_frames = cam_frames
                 print(f"  perf: track {track:4.0f}ms  draw {draw:4.0f}ms  "
-                      f"loop {loop:4.0f}ms  ({1000 / max(1, loop):.0f} fps)")
+                      f"loop {loop:4.0f}ms  ({1000 / max(1, loop):.0f} fps)  "
+                      f"camera {cam_fps:.0f} fps")
                 last_perf_print = now
 
             if not _handle_key(cv2.waitKey(1) & 0xFF, engine, viz, cap, cfg, win, tk_state):
@@ -641,6 +653,10 @@ def main(argv=None):
     ap.add_argument("--dry-run", action="store_true", help="run with no MIDI out port")
     ap.add_argument("--selftest", action="store_true")
     args = ap.parse_args(argv)
+
+    if not (args.selftest or args.list_ports or args.midi_monitor):
+        platform_tweaks.keep_running_in_background()
+        platform_tweaks.mac_root()      # must exist before the first OpenCV window
 
     cfg = Config.load()
     if args.list_ports:

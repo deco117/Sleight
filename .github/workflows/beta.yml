@@ -1,0 +1,82 @@
+name: beta build
+
+on:
+  push:
+    branches: [beta]
+    tags: ["v*-beta*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-22.04, name: linux-x86_64, constraints: "-c constraints-unix.txt"}
+          - {os: macos-14, name: macos-apple-silicon, constraints: "-c constraints-unix.txt"}
+          - {os: windows-latest, name: windows-x64, constraints: ""}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Linux system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2 libegl1 libgles2 libgl1 libglib2.0-0 libfontconfig1 \
+            xvfb libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0
+      - name: Install Python packages
+        shell: bash
+        run: python -m pip install -r requirements.txt ${{ matrix.constraints }} pyinstaller
+      - name: Smoke test from source (Linux)
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: xvfb-run -a python tools/smoke_test.py
+      - name: Smoke test from source
+        if: runner.os != 'Linux'
+        timeout-minutes: 5
+        run: python tools/smoke_test.py
+      - name: Build
+        run: python build.py
+      - name: Self-test the built program
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          cd dist/Sleight
+          ./Sleight --selftest
+          rm -f session.midi2.log calibration.json
+      - name: Package
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            (cd dist && 7z a ../Sleight-beta-${{ matrix.name }}.zip Sleight)
+          else
+            tar czf Sleight-beta-${{ matrix.name }}.tar.gz -C dist Sleight
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: Sleight-beta-*
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Publish as a pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" packages/* --prerelease --latest=false \
+            --title "Sleight $GITHUB_REF_NAME - Mac and Linux BETA (needs testing)" \
+            --notes-file BETA.md

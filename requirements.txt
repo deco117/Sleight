@@ -8,6 +8,7 @@ opencv-python>=4.9
 numpy>=1.26
 python-rtmidi>=1.5      # MidiIn/MidiOut, and open_virtual_port on mac/linux
 python-osc>=1.8         # only used by the surge_osc output mode
+pyobjc-framework-Cocoa; sys_platform == "darwin"   # stops macOS App Nap
 
 # optional - only for output_mode = "vst_host":
 #   pip install pedalboard sounddevice

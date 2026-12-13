@@ -15,6 +15,7 @@ frame in step(). Everything else is single-threaded in the caller's loop.
 from __future__ import annotations
 
 import collections
+import re
 import time
 
 import cv2
@@ -35,6 +36,28 @@ from vst_output import VstHostOutput
 # UMP registered per-note controller numbers we log the axes under
 _CC_SLIDE = 74
 _CC_CURL = 1
+
+
+def _port_key(name: str) -> str:
+    """ALSA appends "client:port" numbers ("MyKeys MIDI 1 24:0") that change
+    between boots, so they are left out when matching names."""
+    return re.sub(r"\s+\d+:\d+$", "", name).lower()
+
+
+def is_own_or_dummy_port(name: str) -> bool:
+    """Sleight's own virtual port and Linux's "Midi Through" are never the keyboard."""
+    n = name.lower()
+    return "sleight" in n or "midi through" in n
+
+
+def find_input_port(ports: list[str], want: str):
+    """Index of the keyboard's input port, or None if there isn't one."""
+    if want:
+        w = _port_key(want)
+        for i, n in enumerate(ports):
+            if w in _port_key(n):
+                return i
+    return next((i for i, n in enumerate(ports) if not is_own_or_dummy_port(n)), None)
 
 
 def _make_output(cfg: Config, dry_run: bool):
@@ -119,11 +142,14 @@ class Engine:
     # ---- MIDI input ----------------------------------------------------
     def open_midi_in(self) -> bool:
         import rtmidi
-        self._midi_in = rtmidi.MidiIn()
-        ports = self._midi_in.get_ports()
-        want = self.cfg.midi_in_match.lower()
-        idx = next((i for i, n in enumerate(ports) if want and want in n.lower()),
-                   0 if ports else None)
+        try:
+            self._midi_in = rtmidi.MidiIn()
+            ports = self._midi_in.get_ports()
+        except Exception as e:
+            print(f"MIDI is not available on this system: {e}")
+            self._midi_in = None
+            return False
+        idx = find_input_port(ports, self.cfg.midi_in_match)
         if idx is None:
             print("No MIDI input ports. Plug the keyboard in, or use --selftest.")
             return False

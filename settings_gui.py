@@ -17,6 +17,7 @@ from __future__ import annotations
 import tkinter as tk
 import webbrowser
 from tkinter import ttk, messagebox
+import sys
 
 from config import CALIBRATION_PATH, Config
 
@@ -314,9 +315,8 @@ class SettingsWindow(tk.Toplevel):
             import rtmidi
             mi = rtmidi.MidiIn()
             ports = mi.get_ports()
-            want = self.cfg.midi_in_match.lower()
-            idx = next((i for i, n in enumerate(ports) if want and want in n.lower()),
-                       0 if ports else None)
+            from engine import find_input_port
+            idx = find_input_port(ports, self.cfg.midi_in_match)
             if idx is not None:
                 mi.open_port(idx)
                 mi.ignore_types(sysex=True, timing=True, active_sense=True)
@@ -695,8 +695,13 @@ def pump(tk_state: dict):
     (and whatever's open on it, e.g. the UMP viewer) responsive. Cheap no-op
     while nothing has opened it yet."""
     root = tk_state.get("root")
-    if root is not None:
-        root.update()
+    if root is None:
+        return
+    # On macOS an idle Tk update can swallow the key presses meant for the
+    # OpenCV window, so only pump while a Tk window is actually open.
+    if sys.platform == "darwin" and not root.winfo_children():
+        return
+    root.update()
 
 
 # ---------------------------------------------------------------------------
